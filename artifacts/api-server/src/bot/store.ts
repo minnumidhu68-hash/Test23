@@ -61,6 +61,7 @@ async function loadVip(): Promise<VipState> {
       subscriptions: parsed.subscriptions ?? {},
       pendingTier: parsed.pendingTier ?? {},
       pendingUtrs: parsed.pendingUtrs ?? [],
+      broadcastChannel: parsed.broadcastChannel,
       members: parsed.members,
     };
   } catch {

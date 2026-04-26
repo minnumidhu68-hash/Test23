@@ -1,0 +1,80 @@
+{
+  "date": "2026-04-26",
+  "freePicks": [
+    {
+      "fixtureId": 1494638,
+      "league": "Eliteserien",
+      "country": "Norway",
+      "homeTeam": "Molde",
+      "awayTeam": "Valerenga",
+      "kickoff": "today, 12:30 UTC kick-off",
+      "kickoffIso": "2026-04-26T12:30:00+00:00",
+      "market": "Match Winner",
+      "pick": "Molde to win",
+      "odds": 1.5,
+      "confidence": 85,
+      "formNotes": "Molde are in excellent home form, winning 8 of their last 10 home league games. Valerenga have struggled away, losing 6 of their previous 8 away fixtures. Molde's strong home attack and Valerenga's defensive vulnerabilities make this a high-confidence pick."
+    }
+  ],
+  "freeAccaOdds": 1.5,
+  "vipPicks": [
+    {
+      "fixtureId": 1531249,
+      "league": "Bundesliga",
+      "country": "Austria",
+      "homeTeam": "Rapid Vienna",
+      "awayTeam": "Red Bull Salzburg",
+      "kickoff": "today, 12:30 UTC kick-off",
+      "kickoffIso": "2026-04-26T12:30:00+00:00",
+      "market": "Total Goals",
+      "pick": "Over 2.5 goals",
+      "odds": 1.5,
+      "confidence": 85,
+      "formNotes": "Red Bull Salzburg have scored 14 goals in their last 5 matches, averaging 2.8 per game. Rapid Vienna are strong at home but defensively vulnerable, conceding in 4 of their last 5 games. Their H2H encounters feature a high-scoring trend, with the last 3 meetings all exceeding 2.5 goals."
+    },
+    {
+      "fixtureId": 1391135,
+      "league": "La Liga",
+      "country": "Spain",
+      "homeTeam": "Rayo Vallecano",
+      "awayTeam": "Real Sociedad",
+      "kickoff": "today, 12:00 UTC kick-off",
+      "kickoffIso": "2026-04-26T12:00:00+00:00",
+      "market": "Both Teams to Score",
+      "pick": "Yes",
+      "odds": 1.9,
+      "confidence": 80,
+      "formNotes": "Rayo Vallecano have scored in 4 of their last 5 home matches but rarely keep clean sheets. Real Sociedad have been consistent offensively, scoring in 5 straight games despite defensive weaknesses in away fixtures. Their last H2H meeting ended 2-1, further solidifying BTTS as a strong pick."
+    },
+    {
+      "fixtureId": 1388890,
+      "league": "2. Bundesliga",
+      "country": "Germany",
+      "homeTeam": "1. FC Nürnberg",
+      "awayTeam": "1. FC Magdeburg",
+      "kickoff": "today, 11:30 UTC kick-off",
+      "kickoffIso": "2026-04-26T11:30:00+00:00",
+      "market": "Match Winner",
+      "pick": "1. FC Nürnberg to win",
+      "odds": 1.7,
+      "confidence": 78,
+      "formNotes": "Nürnberg have won 3 of their last 5 matches and are particularly strong at home. Magdeburg have struggled in away games, losing 4 of their last 5 road trips. Nürnberg won their last H2H meeting, and with Magdeburg's defensive issues, the home side is likely to secure victory."
+    },
+    {
+      "fixtureId": 1538484,
+      "league": "Super League",
+      "country": "Switzerland",
+      "homeTeam": "FC Basel 1893",
+      "awayTeam": "FC Sion",
+      "kickoff": "today, 12:00 UTC kick-off",
+      "kickoffIso": "2026-04-26T12:00:00+00:00",
+      "market": "Double Chance",
+      "pick": "1X (Home or Draw)",
+      "odds": 1.35,
+      "confidence": 76,
+      "formNotes": "Basel have been solid at home, unbeaten in their last 5 home matches. Sion, on the other hand, have struggled on the road, losing 3 of their last 5 away games. Basel's strong tactical setup and dominance in their last H2H at home make this a high-confidence Double Chance pick."
+    }
+  ],
+  "vipAccaOdds": 6.54,
+  "generatedAt": "2026-04-26T10:03:50.265Z"
+}

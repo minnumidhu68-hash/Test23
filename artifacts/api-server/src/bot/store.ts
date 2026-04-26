@@ -234,9 +234,14 @@ export async function listActiveSubscribers(): Promise<ActiveSubscriber[]> {
   return out.sort((a, b) => a.expiresAt - b.expiresAt);
 }
 
+// Permanent default broadcast channel — the bot will always fall back to this
+// if nothing else has been set, and `removeBroadcastChannel` will reset to it
+// rather than wiping it. This ensures /broadcast always has a destination.
+export const PERMANENT_BROADCAST_CHANNEL = "-1003577219847";
+
 export async function getBroadcastChannel(): Promise<string | null> {
   const state = await loadVip();
-  return state.broadcastChannel ?? null;
+  return state.broadcastChannel ?? PERMANENT_BROADCAST_CHANNEL;
 }
 
 export async function setBroadcastChannel(channelId: string): Promise<void> {
@@ -246,7 +251,8 @@ export async function setBroadcastChannel(channelId: string): Promise<void> {
 }
 
 export async function removeBroadcastChannel(): Promise<void> {
+  // Never actually remove — reset to the permanent default instead.
   const state = await loadVip();
-  delete state.broadcastChannel;
+  state.broadcastChannel = PERMANENT_BROADCAST_CHANNEL;
   await saveVip(state);
 }

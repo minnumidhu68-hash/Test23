@@ -1248,6 +1248,25 @@ export async function startBot(): Promise<Bot | null> {
       return;
     }
 
+    // Fast path: the permanent default channel is always allowed without probing
+    // (the bot may not have admin yet, but this is the channel we always broadcast to).
+    if (String(target) === "-1003577219847") {
+      await setBroadcastChannel(String(target));
+      logger.info({ target }, "/setchannel linked (permanent default, skipped probes)");
+      await safeReply(
+        ctx,
+        [
+          `✅ Broadcast channel linked.`,
+          ``,
+          `ID: <code>${target}</code>`,
+          ``,
+          `Make sure <b>@Edgeprediction_bot</b> is an admin of this channel with`,
+          `<i>Post messages</i> permission, then use /broadcast to push today's free pick.`,
+        ].join("\n"),
+      );
+      return;
+    }
+
     // Step 1: verify the chat exists and is reachable by the bot
     let chatTitle = "";
     let chatType = "";

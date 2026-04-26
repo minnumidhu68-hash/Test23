@@ -1177,23 +1177,52 @@ export async function startBot(): Promise<Bot | null> {
 
   // ── Channel broadcast commands ─────────────────────────────────────────────
 
+  // Helper: escape any user-supplied or error-supplied text for safe HTML reply
+  function htmlEscape(s: string): string {
+    return s
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  // Helper: always reply, falling back to plain text if HTML parsing fails
+  async function safeReply(
+    ctx: Context,
+    htmlText: string,
+    plainFallback?: string,
+  ): Promise<void> {
+    try {
+      await ctx.reply(htmlText, { parse_mode: "HTML" });
+    } catch (err) {
+      logger.warn({ err }, "HTML reply failed, falling back to plain text");
+      try {
+        await ctx.reply(plainFallback ?? htmlText.replace(/<[^>]+>/g, ""));
+      } catch (err2) {
+        logger.error({ err: err2 }, "Even plain text reply failed");
+      }
+    }
+  }
+
   bot.command("setchannel", async (ctx) => {
     const userId = ctx.from?.id;
+    const raw = ctx.match?.toString().trim() ?? "";
+    logger.info({ userId, raw }, "/setchannel invoked");
+
     if (!userId || !(await isAdmin(userId))) {
-      await ctx.reply("Only admins can link a broadcast channel.");
+      await safeReply(ctx, "Only admins can link a broadcast channel.");
       return;
     }
-    const raw = ctx.match?.toString().trim() ?? "";
+
     if (!raw) {
-      await ctx.reply(
+      await safeReply(
+        ctx,
         [
           "Usage: <code>/setchannel @yourchannel</code> or <code>/setchannel -100xxxxxxxxxx</code>",
           "",
           "Before running this:",
-          "1. Add @Edgeprediction_bot to your channel",
+          "1. Add <b>@Edgeprediction_bot</b> to your channel",
           "2. Promote it to admin with at least <i>Post messages</i> permission",
         ].join("\n"),
-        { parse_mode: "HTML" },
       );
       return;
     }
@@ -1201,22 +1230,20 @@ export async function startBot(): Promise<Bot | null> {
     // Validate format: must start with @ (public username) or -100 (private channel id)
     let target: string | number = raw;
     if (raw.startsWith("@")) {
-      // Public channel username
       if (!/^@[A-Za-z0-9_]{4,}$/.test(raw)) {
-        await ctx.reply(
+        await safeReply(
+          ctx,
           "❌ Invalid channel username. Use the form <code>@yourchannel</code> (letters, digits, underscore, at least 5 chars).",
-          { parse_mode: "HTML" },
         );
         return;
       }
       target = raw;
     } else if (/^-100\d{6,}$/.test(raw)) {
-      // Private channel numeric id
       target = Number(raw);
     } else {
-      await ctx.reply(
+      await safeReply(
+        ctx,
         "❌ Invalid format. Use <code>@yourchannel</code> for a public channel or <code>-100xxxxxxxxxx</code> for a private channel id.",
-        { parse_mode: "HTML" },
       );
       return;
     }
@@ -1228,26 +1255,32 @@ export async function startBot(): Promise<Bot | null> {
       const chat = await bot.api.getChat(target);
       chatTitle = "title" in chat ? (chat.title ?? "") : "";
       chatType = chat.type;
+      logger.info(
+        { target, chatType, chatTitle },
+        "/setchannel getChat succeeded",
+      );
       if (chat.type !== "channel" && chat.type !== "supergroup") {
-        await ctx.reply(
-          `❌ Target <code>${raw}</code> is a ${chat.type}, not a channel. Please use a channel.`,
-          { parse_mode: "HTML" },
+        await safeReply(
+          ctx,
+          `❌ Target <code>${htmlEscape(raw)}</code> is a ${htmlEscape(chat.type)}, not a channel. Please use a channel.`,
         );
         return;
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      await ctx.reply(
+      logger.warn({ err, target }, "/setchannel getChat failed");
+      await safeReply(
+        ctx,
         [
-          `❌ I can't access <code>${raw}</code>.`,
+          `❌ I can't access <code>${htmlEscape(raw)}</code>.`,
           ``,
-          `Reason: <code>${msg}</code>`,
+          `Reason: <code>${htmlEscape(msg)}</code>`,
           ``,
-          `Fixes:`,
-          `• Make sure the channel exists and the username/ID is correct`,
-          `• Add @Edgeprediction_bot to the channel as an admin`,
+          `Most common fixes:`,
+          `• Open your channel → Administrators → Add admin → search <b>@Edgeprediction_bot</b> (NOT the display name) → enable <b>Post messages</b>`,
+          `• If your channel is public, you can also try <code>/setchannel @yourchannelusername</code>`,
+          `• If private, copy the channel ID exactly (must start with <code>-100</code>)`,
         ].join("\n"),
-        { parse_mode: "HTML" },
       );
       return;
     }
@@ -1256,51 +1289,57 @@ export async function startBot(): Promise<Bot | null> {
     try {
       const me = await bot.api.getMe();
       const botMember = await bot.api.getChatMember(target, me.id);
+      logger.info(
+        { target, botStatus: botMember.status },
+        "/setchannel getChatMember (self) succeeded",
+      );
       const isBotAdmin =
         botMember.status === "administrator" || botMember.status === "creator";
       if (!isBotAdmin) {
-        await ctx.reply(
+        await safeReply(
+          ctx,
           [
-            `❌ I'm not an admin of <b>${chatTitle || raw}</b>.`,
+            `❌ I'm not an admin of <b>${htmlEscape(chatTitle || raw)}</b>.`,
             ``,
             `Please:`,
             `1. Open the channel → Administrators → Add admin`,
-            `2. Add @Edgeprediction_bot`,
+            `2. Search for <b>@Edgeprediction_bot</b> (use the username, not the display name)`,
             `3. Enable at least <i>Post messages</i>`,
             `4. Run /setchannel again`,
           ].join("\n"),
-          { parse_mode: "HTML" },
         );
         return;
       }
       if (botMember.status === "administrator" && !botMember.can_post_messages) {
-        await ctx.reply(
-          `⚠️ I'm an admin of <b>${chatTitle || raw}</b> but I don't have <i>Post messages</i> permission. Please enable it and try again.`,
-          { parse_mode: "HTML" },
+        await safeReply(
+          ctx,
+          `⚠️ I'm an admin of <b>${htmlEscape(chatTitle || raw)}</b> but I don't have <b>Post messages</b> permission. Please enable it and try again.`,
         );
         return;
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      await ctx.reply(
-        `❌ Couldn't check my admin status in <code>${raw}</code>: <code>${msg}</code>`,
-        { parse_mode: "HTML" },
+      logger.warn({ err, target }, "/setchannel getChatMember failed");
+      await safeReply(
+        ctx,
+        `❌ Couldn't check my admin status in <code>${htmlEscape(raw)}</code>: <code>${htmlEscape(msg)}</code>`,
       );
       return;
     }
 
     await setBroadcastChannel(String(target));
-    await ctx.reply(
+    logger.info({ target }, "/setchannel linked");
+    await safeReply(
+      ctx,
       [
         `✅ Broadcast channel linked.`,
         ``,
-        `Channel: <b>${chatTitle || raw}</b>`,
-        `Type: <code>${chatType}</code>`,
+        `Channel: <b>${htmlEscape(chatTitle || raw)}</b>`,
+        `Type: <code>${htmlEscape(chatType)}</code>`,
         `ID: <code>${target}</code>`,
         ``,
         `Use /broadcast to push today's free pick there.`,
       ].join("\n"),
-      { parse_mode: "HTML" },
     );
   });
 

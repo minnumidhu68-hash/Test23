@@ -31,4 +31,11 @@ app.use(express.urlencoded({ extended: true }));
 
 app.use("/api", router);
 
+// Webhook handler is mounted dynamically by startBot() when in production mode
+export function mountBotWebhook(
+  handler: express.RequestHandler,
+): void {
+  app.post("/api/bot/webhook", handler);
+}
+
 export default app;

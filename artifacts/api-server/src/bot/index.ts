@@ -1444,10 +1444,20 @@ export async function startBot(): Promise<Bot | null> {
     }
   } else {
     // Development: use long polling — no public URL required.
+    // First, clear any leftover webhook from a previous production deploy,
+    // otherwise getUpdates returns 409 Conflict.
+    try {
+      await bot.api.deleteWebhook({ drop_pending_updates: false });
+      logger.info("Cleared any existing webhook before starting polling");
+    } catch (err) {
+      logger.warn({ err }, "Failed to clear webhook (continuing anyway)");
+    }
     bot.start({
       onStart: (info) => {
         logger.info({ username: info.username }, "Bot started");
       },
+    }).catch((err) => {
+      logger.error({ err }, "Bot polling stopped with error");
     });
   }
 

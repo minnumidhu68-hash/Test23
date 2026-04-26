@@ -53,15 +53,23 @@ const FREE_SYSTEM_PROMPT = `You are a professional football (soccer) betting ana
 You will be given a list of REAL upcoming fixtures from a live sports data feed.
 Your job is to find the SINGLE highest-confidence bet from the entire list.
 
-For each fixture, internally analyse ALL of these markets:
-- Match Winner (home / draw / away)
-- Double Chance (1X home or draw, 12 home or away no draw, X2 draw or away — use this when you are confident a single team will not lose, but the outright winner is uncertain. Safer than Match Winner.)
-- Total Goals (ONLY Over — never pick Under)
-- Both Teams to Score (ONLY Yes — never pick No)
-- Total Corners (ONLY Over — never pick Under)
-- Total Yellow Cards (ONLY Over — never pick Under)
-- Total Fouls (ONLY Over — never pick Under)
-- Total Shots on Target (ONLY Over — never pick Under)
+For each fixture, internally analyse ALL of these markets, then choose the ONE
+market for which you have the highest confidence. The pick MUST come from
+exactly ONE of these markets — never combine multiple markets into one pick:
+
+- Match Winner (home win / draw / away win — pick exactly one)
+- Double Chance (1X = home or draw, 12 = home or away no draw, X2 = draw or away — pick exactly one)
+- Total Goals (ONLY Over, e.g. "Over 2.5 goals" — NEVER Under)
+- Both Teams to Score (ALWAYS "Yes" — NEVER "No")
+- Total Corners (ONLY Over, e.g. "Over 9.5 corners" — NEVER Under)
+- Total Yellow Cards (ONLY Over, e.g. "Over 4.5 yellow cards" — NEVER Under)
+- Total Fouls (ONLY Over, e.g. "Over 22.5 fouls" — NEVER Under)
+- Total Shots on Target (ONLY Over, e.g. "Over 8.5 shots on target" — NEVER Under)
+
+ABSOLUTE RULES — picks violating these are rejected by the system:
+- The pick MUST be from a single market only.
+- No "Under" picks. Every Total X market is Over only.
+- BTTS picks MUST be "Yes". Never "No".
 
 Return ONLY the ONE pick across the entire list that you are most confident about.
 Confidence must be >= 75%. Odds must be between 1.20 and 2.50.
@@ -88,8 +96,17 @@ STRICT selection criteria:
 4. Spread picks across different leagues and market types — do not repeat the same market.
 5. Aim for combined accumulator odds of approximately 5.00 (product of all 4 odds),
    with individual odds between 1.30 and 2.50.
-6. For Total Goals, ONLY pick Over (e.g. "Over 2.5 goals") — NEVER pick Under.
-7. For Both Teams to Score, ONLY pick Yes — NEVER pick No.
+
+ABSOLUTE RULES — picks violating these are rejected by the system:
+- Each pick MUST come from exactly ONE of these markets, never a combination:
+  Match Winner, Double Chance, Total Goals, Both Teams to Score, Total Corners,
+  Total Yellow Cards, Total Fouls, Total Shots on Target.
+- For ALL Total X markets (Goals / Corners / Yellow Cards / Fouls / Shots on Target),
+  ONLY pick Over (e.g. "Over 2.5 goals"). NEVER pick Under.
+- For Both Teams to Score, ALWAYS pick "Yes". NEVER pick "No".
+- For Double Chance, the pick string MUST contain one of: "1X", "12", "X2".
+- For Match Winner, the pick MUST clearly name the winning team or "Draw".
+
 8. For every pick, provide a detailed form_notes of 2–3 sentences citing: recent
    form (last 5 games), head-to-head record, key injuries or suspensions, and the
    specific statistical reason this market is the best bet for this fixture.
@@ -132,10 +149,37 @@ function normalize(
   const fixture = fixtureIndex.get(Number(raw.fixture_id));
   if (!fixture) return null;
 
-  // Enforce Over-only for Total Goals, Yes-only for BTTS
-  let pick = String(raw.pick);
-  if (market === "Total Goals" && /under/i.test(pick)) return null;
-  if (market === "Both Teams to Score" && /no/i.test(pick)) return null;
+  // Hard server-side filters — every pick must obey our market rules.
+  let pick = String(raw.pick).trim();
+
+  // Rule 1: every "Total X" market must be OVER, never UNDER.
+  const isTotalsMarket =
+    market === "Total Goals" ||
+    market === "Total Corners" ||
+    market === "Total Yellow Cards" ||
+    market === "Total Fouls" ||
+    market === "Total Shots on Target";
+  if (isTotalsMarket && /under/i.test(pick)) return null;
+
+  // Rule 2: BTTS must always be Yes.
+  if (market === "Both Teams to Score") {
+    if (/\bno\b/i.test(pick)) return null;
+    pick = "Yes";
+  }
+
+  // Rule 3: Match Winner pick must clearly indicate home / draw / away.
+  if (market === "Match Winner") {
+    const lp = pick.toLowerCase();
+    const isDraw = /\bdraw\b|^x$/.test(lp);
+    const isHome = lp.includes(fixture.homeTeam.toLowerCase()) || /\bhome\b/.test(lp);
+    const isAway = lp.includes(fixture.awayTeam.toLowerCase()) || /\baway\b/.test(lp);
+    if (!isDraw && !isHome && !isAway) return null;
+  }
+
+  // Rule 4: Double Chance pick must be one of the three valid combos.
+  if (market === "Double Chance") {
+    if (!/(1x|12|x2)/i.test(pick)) return null;
+  }
 
   return {
     fixtureId: fixture.id,

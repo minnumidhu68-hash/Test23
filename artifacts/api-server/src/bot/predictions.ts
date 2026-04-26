@@ -4,6 +4,7 @@ import { logger } from "../lib/logger";
 
 export type MarketType =
   | "Match Winner"
+  | "Double Chance"
   | "Total Goals"
   | "Both Teams to Score"
   | "Total Corners"
@@ -37,6 +38,7 @@ export interface DailySlate {
 
 const ALLOWED_MARKETS: MarketType[] = [
   "Match Winner",
+  "Double Chance",
   "Total Goals",
   "Both Teams to Score",
   "Total Corners",
@@ -53,6 +55,7 @@ Your job is to find the SINGLE highest-confidence bet from the entire list.
 
 For each fixture, internally analyse ALL of these markets:
 - Match Winner (home / draw / away)
+- Double Chance (1X home or draw, 12 home or away no draw, X2 draw or away — use this when you are confident a single team will not lose, but the outright winner is uncertain. Safer than Match Winner.)
 - Total Goals (ONLY Over — never pick Under)
 - Both Teams to Score (ONLY Yes — never pick No)
 - Total Corners (ONLY Over — never pick Under)
@@ -195,8 +198,11 @@ Return JSON in this exact shape:
   ]
 }
 
-Allowed market values: "Match Winner", "Total Goals", "Both Teams to Score",
-"Total Corners", "Total Yellow Cards", "Total Fouls", "Total Shots on Target".`;
+Allowed market values: "Match Winner", "Double Chance", "Total Goals", "Both Teams to Score",
+"Total Corners", "Total Yellow Cards", "Total Fouls", "Total Shots on Target".
+
+For Double Chance, the "pick" field MUST be one of: "1X (Home or Draw)", "12 (Home or Away)", "X2 (Draw or Away)".
+For Match Winner, the "pick" field MUST be one of: "<home team name> to win", "Draw", or "<away team name> to win".`;
 
   const response = await openai.chat.completions.create({
     model: "gpt-4o",
@@ -259,8 +265,11 @@ Return JSON in this exact shape:
   ]
 }
 
-Allowed market values: "Match Winner", "Total Goals", "Both Teams to Score",
+Allowed market values: "Match Winner", "Double Chance", "Total Goals", "Both Teams to Score",
 "Total Corners", "Total Yellow Cards", "Total Fouls", "Total Shots on Target".
+
+For Double Chance, the "pick" field MUST be one of: "1X (Home or Draw)", "12 (Home or Away)", "X2 (Draw or Away)".
+For Match Winner, the "pick" field MUST be one of: "<home team name> to win", "Draw", or "<away team name> to win".
 
 Sort picks by confidence, highest first. Every pick needs 2–3 sentence form_notes.`;
 

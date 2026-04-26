@@ -66,6 +66,15 @@ const TOKEN = process.env["TELEGRAM_BOT_TOKEN"];
 
 let botInstance: Bot | null = null;
 
+// ── Required membership channel ─────────────────────────────────────────────
+// Users MUST join this channel before they can use the bot.
+// Admins (and co-admins) bypass this check.
+// The bot itself MUST be added as an admin of this channel so it can call
+// getChatMember(); otherwise the membership check cannot succeed for anyone.
+const REQUIRED_CHANNEL_USERNAME = "malluhacker7";
+const REQUIRED_CHANNEL_HANDLE = `@${REQUIRED_CHANNEL_USERNAME}`;
+const REQUIRED_CHANNEL_URL = `https://t.me/${REQUIRED_CHANNEL_USERNAME}`;
+
 const BTN_TODAY = "📅 Today's Picks";
 const BTN_VIP = "💎 VIP Slip";
 const BTN_LEAGUES = "🏆 Leagues";
@@ -101,6 +110,14 @@ function adminKeyboard(): Keyboard {
 async function keyboardFor(userId: number | undefined): Promise<Keyboard> {
   if (userId && (await isAdmin(userId))) return adminKeyboard();
   return userKeyboard();
+}
+
+// Returns true if the user can copy / forward / screenshot bot messages.
+// Only admins (incl. co-admins) get unprotected content; everyone else gets
+// protect_content: true so picks can't be forwarded out of the bot.
+async function canBypassProtection(userId: number | undefined): Promise<boolean> {
+  if (!userId) return false;
+  return isAdmin(userId);
 }
 
 function isFreshSlate(slate: DailySlate | null): slate is DailySlate {
@@ -247,9 +264,10 @@ export async function startBot(): Promise<Bot | null> {
     await ctx.replyWithChatAction("typing");
     try {
       const slate = await getOrGenerateSlate();
+      const bypass = await canBypassProtection(ctx.from?.id);
       await ctx.reply(formatFreeSlate(slate), {
         parse_mode: "HTML",
-        protect_content: true,
+        protect_content: !bypass,
         reply_markup: await keyboardFor(ctx.from?.id),
       });
     } catch (err) {
@@ -278,9 +296,10 @@ export async function startBot(): Promise<Bot | null> {
         const expiryLine = sub
           ? `\n⏳ Your ${TIERS[sub.tier].label} expires: <b>${formatExpiry(sub.expiresAt)}</b>`
           : "";
+        const bypass = await canBypassProtection(userId);
         await ctx.reply(formatVipSlate(slate) + expiryLine, {
           parse_mode: "HTML",
-          protect_content: true,
+          protect_content: !bypass,
           reply_markup: kb,
         });
       } catch (err) {
@@ -521,6 +540,117 @@ export async function startBot(): Promise<Bot | null> {
       `✅ Checked ${r.checked} ripe picks. Settled ${r.settled.length} this run.`,
     );
   }
+
+  // ── Required-channel join gate ────────────────────────────────────────────
+  // Caches positive membership results for 5 minutes per user to avoid hammering
+  // the Telegram API on every update.
+  const memberCache = new Map<number, number>(); // userId -> expiresAtMs
+  const MEMBER_CACHE_TTL = 5 * 60 * 1000;
+
+  async function isChannelMember(userId: number): Promise<boolean> {
+    const cached = memberCache.get(userId);
+    if (cached && cached > Date.now()) return true;
+    try {
+      const m = await bot.api.getChatMember(REQUIRED_CHANNEL_HANDLE, userId);
+      const ok =
+        m.status === "creator" ||
+        m.status === "administrator" ||
+        m.status === "member" ||
+        m.status === "restricted";
+      if (ok) memberCache.set(userId, Date.now() + MEMBER_CACHE_TTL);
+      return ok;
+    } catch (err) {
+      // If the bot isn't admin in the required channel, getChatMember fails.
+      // Log it and let the user through so the bot doesn't lock everyone out
+      // due to misconfiguration. Admins must add the bot to @malluhacker7.
+      logger.warn(
+        { err, userId, channel: REQUIRED_CHANNEL_HANDLE },
+        "Failed to check channel membership — make sure the bot is admin of the required channel",
+      );
+      return true;
+    }
+  }
+
+  function joinChannelKeyboard(): InlineKeyboard {
+    return new InlineKeyboard()
+      .url(`📢 Join ${REQUIRED_CHANNEL_HANDLE}`, REQUIRED_CHANNEL_URL)
+      .row()
+      .text("✅ I've joined — check again", "join:check");
+  }
+
+  async function sendJoinPrompt(ctx: Context): Promise<void> {
+    await ctx.reply(
+      [
+        `🚧 <b>One quick step before you can use this bot</b>`,
+        ``,
+        `Please join our official channel <b>${REQUIRED_CHANNEL_HANDLE}</b> to unlock predictions.`,
+        ``,
+        `1. Tap the button below to open the channel`,
+        `2. Hit <b>Join</b>`,
+        `3. Come back and tap <b>I've joined</b>`,
+      ].join("\n"),
+      {
+        parse_mode: "HTML",
+        reply_markup: joinChannelKeyboard(),
+      },
+    );
+  }
+
+  // Callback for the "I've joined" button — re-checks membership and unlocks.
+  bot.callbackQuery("join:check", async (ctx) => {
+    const userId = ctx.from?.id;
+    if (!userId) {
+      await ctx.answerCallbackQuery();
+      return;
+    }
+    // Bypass cache so a fresh check runs immediately after they join.
+    memberCache.delete(userId);
+    const ok = await isChannelMember(userId);
+    if (ok) {
+      await ctx.answerCallbackQuery({
+        text: "Verified — you're in! Send /start to begin.",
+        show_alert: true,
+      });
+      try {
+        await ctx.editMessageText(
+          [
+            `✅ <b>You're all set.</b>`,
+            ``,
+            `Send /start (or tap a button) to get today's free pick.`,
+          ].join("\n"),
+          { parse_mode: "HTML" },
+        );
+      } catch {
+        // ignore "message not modified" errors
+      }
+    } else {
+      await ctx.answerCallbackQuery({
+        text: `You haven't joined ${REQUIRED_CHANNEL_HANDLE} yet.`,
+        show_alert: true,
+      });
+    }
+  });
+
+  // The actual gate middleware — runs before every command/message/other callback.
+  bot.use(async (ctx, next) => {
+    const userId = ctx.from?.id;
+    if (!userId) return next();
+
+    // Always allow the join-check callback (handled above) and channel_post
+    // updates. Also let channel posts and our own bot-status updates through.
+    if (ctx.callbackQuery?.data === "join:check") return next();
+
+    // Admins always bypass.
+    if (await isAdmin(userId)) return next();
+
+    // Everyone else must be a member of the required channel.
+    const ok = await isChannelMember(userId);
+    if (!ok) {
+      await sendJoinPrompt(ctx);
+      return; // do NOT call next — request is blocked
+    }
+    return next();
+  });
 
   bot.command("start", handleStart);
   bot.command("help", handleHelp);
@@ -1022,14 +1152,120 @@ export async function startBot(): Promise<Bot | null> {
     const raw = ctx.match?.toString().trim() ?? "";
     if (!raw) {
       await ctx.reply(
-        "Usage: <code>/setchannel @yourchannel</code> or <code>/setchannel -100xxxxxxxxxx</code>",
+        [
+          "Usage: <code>/setchannel @yourchannel</code> or <code>/setchannel -100xxxxxxxxxx</code>",
+          "",
+          "Before running this:",
+          "1. Add @Edgeprediction_bot to your channel",
+          "2. Promote it to admin with at least <i>Post messages</i> permission",
+        ].join("\n"),
         { parse_mode: "HTML" },
       );
       return;
     }
-    await setBroadcastChannel(raw);
+
+    // Validate format: must start with @ (public username) or -100 (private channel id)
+    let target: string | number = raw;
+    if (raw.startsWith("@")) {
+      // Public channel username
+      if (!/^@[A-Za-z0-9_]{4,}$/.test(raw)) {
+        await ctx.reply(
+          "❌ Invalid channel username. Use the form <code>@yourchannel</code> (letters, digits, underscore, at least 5 chars).",
+          { parse_mode: "HTML" },
+        );
+        return;
+      }
+      target = raw;
+    } else if (/^-100\d{6,}$/.test(raw)) {
+      // Private channel numeric id
+      target = Number(raw);
+    } else {
+      await ctx.reply(
+        "❌ Invalid format. Use <code>@yourchannel</code> for a public channel or <code>-100xxxxxxxxxx</code> for a private channel id.",
+        { parse_mode: "HTML" },
+      );
+      return;
+    }
+
+    // Step 1: verify the chat exists and is reachable by the bot
+    let chatTitle = "";
+    let chatType = "";
+    try {
+      const chat = await bot.api.getChat(target);
+      chatTitle = "title" in chat ? (chat.title ?? "") : "";
+      chatType = chat.type;
+      if (chat.type !== "channel" && chat.type !== "supergroup") {
+        await ctx.reply(
+          `❌ Target <code>${raw}</code> is a ${chat.type}, not a channel. Please use a channel.`,
+          { parse_mode: "HTML" },
+        );
+        return;
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      await ctx.reply(
+        [
+          `❌ I can't access <code>${raw}</code>.`,
+          ``,
+          `Reason: <code>${msg}</code>`,
+          ``,
+          `Fixes:`,
+          `• Make sure the channel exists and the username/ID is correct`,
+          `• Add @Edgeprediction_bot to the channel as an admin`,
+        ].join("\n"),
+        { parse_mode: "HTML" },
+      );
+      return;
+    }
+
+    // Step 2: verify the bot itself is an admin in that channel and can post
+    try {
+      const me = await bot.api.getMe();
+      const botMember = await bot.api.getChatMember(target, me.id);
+      const isBotAdmin =
+        botMember.status === "administrator" || botMember.status === "creator";
+      if (!isBotAdmin) {
+        await ctx.reply(
+          [
+            `❌ I'm not an admin of <b>${chatTitle || raw}</b>.`,
+            ``,
+            `Please:`,
+            `1. Open the channel → Administrators → Add admin`,
+            `2. Add @Edgeprediction_bot`,
+            `3. Enable at least <i>Post messages</i>`,
+            `4. Run /setchannel again`,
+          ].join("\n"),
+          { parse_mode: "HTML" },
+        );
+        return;
+      }
+      if (botMember.status === "administrator" && !botMember.can_post_messages) {
+        await ctx.reply(
+          `⚠️ I'm an admin of <b>${chatTitle || raw}</b> but I don't have <i>Post messages</i> permission. Please enable it and try again.`,
+          { parse_mode: "HTML" },
+        );
+        return;
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      await ctx.reply(
+        `❌ Couldn't check my admin status in <code>${raw}</code>: <code>${msg}</code>`,
+        { parse_mode: "HTML" },
+      );
+      return;
+    }
+
+    await setBroadcastChannel(String(target));
     await ctx.reply(
-      `✅ Broadcast channel set to <code>${raw}</code>.\n\nUse /broadcast to push today's free pick there.`,
+      [
+        `✅ Broadcast channel linked.`,
+        ``,
+        `Channel: <b>${chatTitle || raw}</b>`,
+        `Type: <code>${chatType}</code>`,
+        `ID: <code>${target}</code>`,
+        ``,
+        `Use /broadcast to push today's free pick there.`,
+      ].join("\n"),
       { parse_mode: "HTML" },
     );
   });

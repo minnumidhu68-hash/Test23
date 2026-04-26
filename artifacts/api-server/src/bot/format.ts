@@ -24,40 +24,124 @@ function formatKickoff(iso: string): string {
   }
 }
 
-// Derive short market notation from market + pick text
+// Detect a numeric over/under threshold from text like "Over 2.5 goals"
+function extractThreshold(text: string): string | null {
+  const m = text.match(/(\d+(?:\.\d+)?)/);
+  return m ? m[1] : null;
+}
+
+// Returns { code, explanation } — code is the short label, explanation tells the
+// user in plain English what the bet means and how it wins.
 function marketCode(
   market: string,
   pick: string,
   homeTeam: string,
   awayTeam: string,
-): string {
+): { code: string; explanation: string } {
   const p = pick.toLowerCase();
   switch (market) {
     case "Match Winner": {
-      if (p.includes("draw") || p === "x") return "1X2. X  (Draw)";
+      if (p.includes("draw") || p === "x") {
+        return {
+          code: "1X2 → X (Draw)",
+          explanation: `Bet wins ONLY if the match ends in a draw (90 min + injury time, no extra time).`,
+        };
+      }
       const awayLower = awayTeam.toLowerCase();
+      const awayFirstWord = awayLower.split(" ")[0] ?? "";
       if (
         p.includes("away") ||
         p.includes(awayLower) ||
-        p.startsWith(awayLower.split(" ")[0])
-      )
-        return "1X2. W2  (Away Win)";
-      return "1X2. W1  (Home Win)";
+        (awayFirstWord && p.startsWith(awayFirstWord))
+      ) {
+        return {
+          code: `1X2 → W2 (Away Win)`,
+          explanation: `Bet wins ONLY if ${escape(awayTeam)} (the away team) wins the match.`,
+        };
+      }
+      return {
+        code: `1X2 → W1 (Home Win)`,
+        explanation: `Bet wins ONLY if ${escape(homeTeam)} (the home team) wins the match.`,
+      };
     }
-    case "Total Goals":
-      return `Goals. ${pick}`;
+    case "Double Chance": {
+      // Detect 1X / 12 / X2 from pick text
+      if (/x2/i.test(pick) || (/draw/i.test(p) && /away/i.test(p))) {
+        return {
+          code: `Double Chance → X2 (Draw or ${escape(awayTeam)} win)`,
+          explanation: `Bet wins if the match is a DRAW or ${escape(awayTeam)} wins. Loses ONLY if ${escape(homeTeam)} wins.`,
+        };
+      }
+      if (/12/.test(pick) || (/home/i.test(p) && /away/i.test(p))) {
+        return {
+          code: `Double Chance → 12 (${escape(homeTeam)} or ${escape(awayTeam)} win)`,
+          explanation: `Bet wins if EITHER team wins. Loses ONLY if the match ends in a draw.`,
+        };
+      }
+      // default 1X
+      return {
+        code: `Double Chance → 1X (${escape(homeTeam)} win or Draw)`,
+        explanation: `Bet wins if ${escape(homeTeam)} wins OR the match is a draw. Loses ONLY if ${escape(awayTeam)} wins.`,
+      };
+    }
+    case "Total Goals": {
+      const thr = extractThreshold(pick);
+      const overUnder = /under/i.test(pick) ? "Under" : "Over";
+      const expl =
+        thr && overUnder === "Over"
+          ? `Bet wins if the TOTAL goals scored by both teams combined is ${Number(thr) % 1 === 0.5 ? `at least ${Math.ceil(Number(thr))}` : `more than ${thr}`}.`
+          : `Bet wins if the total goals scored by both teams matches the line.`;
+      return {
+        code: `Goals → ${overUnder} ${thr ?? ""}`.trim(),
+        explanation: expl,
+      };
+    }
     case "Both Teams to Score":
-      return "BTTS. Yes";
-    case "Total Corners":
-      return `Corners. ${pick}`;
-    case "Total Yellow Cards":
-      return `Yellow Cards. ${pick}`;
-    case "Total Fouls":
-      return `Fouls. ${pick}`;
-    case "Total Shots on Target":
-      return `Shots on Target. ${pick}`;
+      return {
+        code: "BTTS → Yes",
+        explanation: `Bet wins if BOTH teams score at least one goal each in the match.`,
+      };
+    case "Total Corners": {
+      const thr = extractThreshold(pick);
+      return {
+        code: `Corners → Over ${thr ?? ""}`.trim(),
+        explanation: thr
+          ? `Bet wins if the TOTAL corner kicks (both teams combined) is ${Number(thr) % 1 === 0.5 ? `at least ${Math.ceil(Number(thr))}` : `more than ${thr}`}.`
+          : `Bet wins if total corners cross the line.`,
+      };
+    }
+    case "Total Yellow Cards": {
+      const thr = extractThreshold(pick);
+      return {
+        code: `Yellow Cards → Over ${thr ?? ""}`.trim(),
+        explanation: thr
+          ? `Bet wins if the TOTAL yellow cards shown to BOTH teams combined is ${Number(thr) % 1 === 0.5 ? `at least ${Math.ceil(Number(thr))}` : `more than ${thr}`}.`
+          : `Bet wins if total yellow cards cross the line.`,
+      };
+    }
+    case "Total Fouls": {
+      const thr = extractThreshold(pick);
+      return {
+        code: `Fouls → Over ${thr ?? ""}`.trim(),
+        explanation: thr
+          ? `Bet wins if the TOTAL fouls committed by both teams is ${Number(thr) % 1 === 0.5 ? `at least ${Math.ceil(Number(thr))}` : `more than ${thr}`}.`
+          : `Bet wins if total fouls cross the line.`,
+      };
+    }
+    case "Total Shots on Target": {
+      const thr = extractThreshold(pick);
+      return {
+        code: `Shots on Target → Over ${thr ?? ""}`.trim(),
+        explanation: thr
+          ? `Bet wins if the TOTAL shots on target by both teams combined is ${Number(thr) % 1 === 0.5 ? `at least ${Math.ceil(Number(thr))}` : `more than ${thr}`}.`
+          : `Bet wins if total shots on target cross the line.`,
+      };
+    }
     default:
-      return `${market}. ${pick}`;
+      return {
+        code: `${market} → ${pick}`,
+        explanation: pick,
+      };
   }
 }
 
@@ -80,7 +164,7 @@ const LINE = "──────────────────────
 // Single pick card in the picture style
 function pickCard(p: MatchPrediction, index?: number): string {
   const indexPrefix = index !== undefined ? `${numberEmoji(index)} ` : "";
-  const code = marketCode(p.market, p.pick, p.homeTeam, p.awayTeam);
+  const { code, explanation } = marketCode(p.market, p.pick, p.homeTeam, p.awayTeam);
   const kickoffStr = p.kickoffIso ? formatKickoff(p.kickoffIso) : escape(p.kickoff);
 
   return [
@@ -89,7 +173,8 @@ function pickCard(p: MatchPrediction, index?: number): string {
     LINE,
     `     <b>${escape(p.homeTeam)}</b>   VS   <b>${escape(p.awayTeam)}</b>`,
     LINE,
-    `📊 <b>${escape(code)}</b>`,
+    `📊 <b>${code}</b>`,
+    `💡 <i>${explanation}</i>`,
     `💰 Odds: <b>@ ${p.odds.toFixed(2)}</b>`,
     `🎯 Confidence: <b>${p.confidence}%</b>`,
     LINE,

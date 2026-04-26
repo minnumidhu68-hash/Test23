@@ -112,14 +112,6 @@ async function keyboardFor(userId: number | undefined): Promise<Keyboard> {
   return userKeyboard();
 }
 
-// Returns true if the user can copy / forward / screenshot bot messages.
-// Only admins (incl. co-admins) get unprotected content; everyone else gets
-// protect_content: true so picks can't be forwarded out of the bot.
-async function canBypassProtection(userId: number | undefined): Promise<boolean> {
-  if (!userId) return false;
-  return isAdmin(userId);
-}
-
 function isFreshSlate(slate: DailySlate | null): slate is DailySlate {
   if (!slate) return false;
   const today = new Date().toISOString().slice(0, 10);
@@ -210,6 +202,50 @@ export async function startBot(): Promise<Bot | null> {
   const bot = new Bot(TOKEN);
   botInstance = bot;
 
+  // ── Auto content-protection transformer ────────────────────────────────────
+  // Forces protect_content: true on every bot DM to a non-admin user.
+  // This blocks copy / forward / screenshot for regular users across the
+  // entire bot without having to touch each individual ctx.reply call.
+  // Admins and co-admins keep protect_content: false so they can forward
+  // and copy bot messages freely.
+  // Channel and group broadcasts (chat_id is negative or a "@channel" string)
+  // are left untouched — the caller decides their own protect_content.
+  const PROTECTABLE_METHODS = new Set([
+    "sendMessage",
+    "sendPhoto",
+    "sendDocument",
+    "sendVideo",
+    "sendAudio",
+    "sendAnimation",
+    "sendVoice",
+    "sendVideoNote",
+    "sendMediaGroup",
+    "sendLocation",
+    "sendVenue",
+    "sendContact",
+    "sendDice",
+    "sendPoll",
+    "sendInvoice",
+    "copyMessage",
+    "forwardMessage",
+  ]);
+
+  bot.api.config.use(async (prev, method, payload, signal) => {
+    if (PROTECTABLE_METHODS.has(method)) {
+      const p = payload as Record<string, unknown>;
+      const chatId = p["chat_id"];
+      // Only auto-protect direct messages to users (positive numeric chat_id).
+      // Channels (-100…) and group ids (< 0) and "@username" strings are skipped.
+      if (typeof chatId === "number" && chatId > 0) {
+        if (p["protect_content"] === undefined) {
+          const isUserAdmin = await isAdmin(chatId).catch(() => false);
+          p["protect_content"] = !isUserAdmin;
+        }
+      }
+    }
+    return prev(method, payload, signal);
+  });
+
   async function notifyAdmins(
     text: string,
     extra?: { reply_markup?: InlineKeyboard },
@@ -264,10 +300,9 @@ export async function startBot(): Promise<Bot | null> {
     await ctx.replyWithChatAction("typing");
     try {
       const slate = await getOrGenerateSlate();
-      const bypass = await canBypassProtection(ctx.from?.id);
+      // protect_content is auto-applied per-user by the API transformer above
       await ctx.reply(formatFreeSlate(slate), {
         parse_mode: "HTML",
-        protect_content: !bypass,
         reply_markup: await keyboardFor(ctx.from?.id),
       });
     } catch (err) {
@@ -296,10 +331,9 @@ export async function startBot(): Promise<Bot | null> {
         const expiryLine = sub
           ? `\n⏳ Your ${TIERS[sub.tier].label} expires: <b>${formatExpiry(sub.expiresAt)}</b>`
           : "";
-        const bypass = await canBypassProtection(userId);
+        // protect_content is auto-applied per-user by the API transformer above
         await ctx.reply(formatVipSlate(slate) + expiryLine, {
           parse_mode: "HTML",
-          protect_content: !bypass,
           reply_markup: kb,
         });
       } catch (err) {

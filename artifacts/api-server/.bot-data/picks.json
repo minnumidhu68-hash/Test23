@@ -92,6 +92,57 @@
       "confidence": 76,
       "status": "pending",
       "createdAt": 1777197830268
+    },
+    {
+      "id": "1381141_vip_MatchWinner",
+      "date": "2026-04-27",
+      "bundle": "vip",
+      "fixtureId": 1381141,
+      "league": "Eredivisie",
+      "homeTeam": "Heracles",
+      "awayTeam": "FC Volendam",
+      "kickoffIso": "2026-04-26T12:30:00+00:00",
+      "kickoffLabel": "today, 12:30 UTC kick-off",
+      "market": "Match Winner",
+      "pick": "Heracles to win",
+      "odds": 1.55,
+      "confidence": 85,
+      "status": "pending",
+      "createdAt": 1777292057060
+    },
+    {
+      "id": "1388891_vip_BothTeamstoScore",
+      "date": "2026-04-27",
+      "bundle": "vip",
+      "fixtureId": 1388891,
+      "league": "2. Bundesliga",
+      "homeTeam": "SC Paderborn 07",
+      "awayTeam": "FC Schalke 04",
+      "kickoffIso": "2026-04-26T11:30:00+00:00",
+      "kickoffLabel": "today, 11:30 UTC kick-off",
+      "market": "Both Teams to Score",
+      "pick": "Yes",
+      "odds": 1.65,
+      "confidence": 80,
+      "status": "pending",
+      "createdAt": 1777292057060
+    },
+    {
+      "id": "1387083_vip_DoubleChance",
+      "date": "2026-04-27",
+      "bundle": "vip",
+      "fixtureId": 1387083,
+      "league": "Championship",
+      "homeTeam": "Coventry",
+      "awayTeam": "Wrexham",
+      "kickoffIso": "2026-04-26T11:00:00+00:00",
+      "kickoffLabel": "today, 11:00 UTC kick-off",
+      "market": "Double Chance",
+      "pick": "1X (Home or Draw)",
+      "odds": 1.4,
+      "confidence": 76,
+      "status": "pending",
+      "createdAt": 1777292057060
     }
   ]
 }

@@ -1,23 +1,11 @@
-import { promises as fs } from "node:fs";
-import path from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 import type { MatchPrediction, DailySlate } from "./predictions";
 
-// ── Font path resolution (lazy, cached) ────────────────────────────────────
-let fontRegularPath: string | null = null;
-let fontBoldPath: string | null = null;
-
-async function ensureFonts(): Promise<void> {
-  if (fontRegularPath && fontBoldPath) return;
-  const baseDir = path.resolve(process.cwd(), "assets/fonts");
-  const reg = path.join(baseDir, "Inter-Regular.ttf");
-  const bold = path.join(baseDir, "Inter-Bold.ttf");
-  // Verify both files are readable; throw early if missing.
-  await fs.access(reg);
-  await fs.access(bold);
-  fontRegularPath = reg;
-  fontBoldPath = bold;
-}
+// We render using DejaVu Sans, which is installed system-wide on the Linux
+// host (in /usr/share/fonts/truetype/dejavu). resvg-js loads it via
+// loadSystemFonts: true. Custom TTFs via fontFiles/fontDirs do not work
+// reliably in this version of resvg-js.
+const FONT_FAMILY = "DejaVu Sans";
 
 // ── XML escape helpers ──────────────────────────────────────────────────────
 function xml(str: string): string {
@@ -132,13 +120,13 @@ function pickBlock(
 
   // League header
   lines.push(
-    `<text x="${padX}" y="${curY + 16}" font-family="Inter" font-weight="700" font-size="20" fill="${COLORS.text}">${xml(league)}</text>`,
+    `<text x="${padX}" y="${curY + 16}" font-family="${FONT_FAMILY}" font-weight="700" font-size="20" fill="${COLORS.text}">${xml(league)}</text>`,
   );
   curY += 26;
 
   // Kickoff
   lines.push(
-    `<text x="${padX}" y="${curY + 16}" font-family="Inter" font-size="16" fill="${COLORS.textMuted}">📅 ${xml(kickoff)}</text>`,
+    `<text x="${padX}" y="${curY + 16}" font-family="${FONT_FAMILY}" font-size="16" fill="${COLORS.textMuted}">📅 ${xml(kickoff)}</text>`,
   );
   curY += 32;
 
@@ -151,13 +139,13 @@ function pickBlock(
   // Teams row
   const teamsY = curY + 22;
   lines.push(
-    `<text x="${padX}" y="${teamsY}" font-family="Inter" font-weight="700" font-size="22" fill="${COLORS.text}">${xml(home)}</text>`,
+    `<text x="${padX}" y="${teamsY}" font-family="${FONT_FAMILY}" font-weight="700" font-size="22" fill="${COLORS.text}">${xml(home)}</text>`,
   );
   lines.push(
-    `<text x="${padX + innerW / 2}" y="${teamsY}" text-anchor="middle" font-family="Inter" font-weight="700" font-size="20" fill="${COLORS.textDim}">VS</text>`,
+    `<text x="${padX + innerW / 2}" y="${teamsY}" text-anchor="middle" font-family="${FONT_FAMILY}" font-weight="700" font-size="20" fill="${COLORS.textDim}">VS</text>`,
   );
   lines.push(
-    `<text x="${padX + innerW}" y="${teamsY}" text-anchor="end" font-family="Inter" font-weight="700" font-size="22" fill="${COLORS.text}">${xml(away)}</text>`,
+    `<text x="${padX + innerW}" y="${teamsY}" text-anchor="end" font-family="${FONT_FAMILY}" font-weight="700" font-size="22" fill="${COLORS.text}">${xml(away)}</text>`,
   );
   curY += 38;
 
@@ -174,21 +162,21 @@ function pickBlock(
   const oddsY = curY;
   lines.push(
     `<rect x="${oddsX}" y="${oddsY}" width="${oddsW}" height="${oddsH}" rx="8" ry="8" fill="${accent}"/>`,
-    `<text x="${oddsX + oddsW / 2}" y="${oddsY + 18}" text-anchor="middle" font-family="Inter" font-size="11" fill="#0a0f1d" opacity="0.9">ODDS</text>`,
-    `<text x="${oddsX + oddsW / 2}" y="${oddsY + 36}" text-anchor="middle" font-family="Inter" font-weight="700" font-size="18" fill="#0a0f1d">@ ${odds}</text>`,
+    `<text x="${oddsX + oddsW / 2}" y="${oddsY + 18}" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="11" fill="#0a0f1d" opacity="0.9">ODDS</text>`,
+    `<text x="${oddsX + oddsW / 2}" y="${oddsY + 36}" text-anchor="middle" font-family="${FONT_FAMILY}" font-weight="700" font-size="18" fill="#0a0f1d">@ ${odds}</text>`,
   );
 
   const marketLines = wrapLines(market, innerW - oddsW - 24, 18);
   let marketTextY = curY + 14;
   for (const l of marketLines.slice(0, 2)) {
     lines.push(
-      `<text x="${padX}" y="${marketTextY}" font-family="Inter" font-weight="700" font-size="18" fill="${COLORS.text}">${xml(l)}</text>`,
+      `<text x="${padX}" y="${marketTextY}" font-family="${FONT_FAMILY}" font-weight="700" font-size="18" fill="${COLORS.text}">${xml(l)}</text>`,
     );
     marketTextY += 22;
   }
   // Confidence small line under market
   lines.push(
-    `<text x="${padX}" y="${marketTextY}" font-family="Inter" font-size="14" fill="${COLORS.accent}">🎯 ${xml(conf)}</text>`,
+    `<text x="${padX}" y="${marketTextY}" font-family="${FONT_FAMILY}" font-size="14" fill="${COLORS.accent}">🎯 ${xml(conf)}</text>`,
   );
   curY += Math.max(oddsH, marketLines.length * 22 + 18) + 8;
 
@@ -201,7 +189,7 @@ function pickBlock(
     curY += 14;
     for (const n of notes) {
       lines.push(
-        `<text x="${padX}" y="${curY + 14}" font-family="Inter" font-style="italic" font-size="14" fill="${COLORS.textDim}">${xml(n)}</text>`,
+        `<text x="${padX}" y="${curY + 14}" font-family="${FONT_FAMILY}" font-style="italic" font-size="14" fill="${COLORS.textDim}">${xml(n)}</text>`,
       );
       curY += 20;
     }
@@ -217,7 +205,7 @@ function pickBlock(
     const by = y + 12;
     indexBadge = [
       `<rect x="${bx}" y="${by}" width="32" height="32" rx="16" ry="16" fill="${accent}"/>`,
-      `<text x="${bx + 16}" y="${by + 22}" text-anchor="middle" font-family="Inter" font-weight="700" font-size="16" fill="#0a0f1d">${index}</text>`,
+      `<text x="${bx + 16}" y="${by + 22}" text-anchor="middle" font-family="${FONT_FAMILY}" font-weight="700" font-size="16" fill="#0a0f1d">${index}</text>`,
     ].join("");
   }
 
@@ -264,9 +252,9 @@ function buildCardSvg(opts: {
   const headerY = padding;
   const header = [
     // Title
-    `<text x="${padding}" y="${headerY + 30}" font-family="Inter" font-weight="700" font-size="28" fill="${COLORS.text}">${xml(opts.title)}</text>`,
+    `<text x="${padding}" y="${headerY + 30}" font-family="${FONT_FAMILY}" font-weight="700" font-size="28" fill="${COLORS.text}">${xml(opts.title)}</text>`,
     // Subtitle
-    `<text x="${padding}" y="${headerY + 58}" font-family="Inter" font-size="16" fill="${COLORS.textMuted}">${xml(opts.subtitle)}</text>`,
+    `<text x="${padding}" y="${headerY + 58}" font-family="${FONT_FAMILY}" font-size="16" fill="${COLORS.textMuted}">${xml(opts.subtitle)}</text>`,
     // Badge (top right)
     (() => {
       const bw = 130;
@@ -275,7 +263,7 @@ function buildCardSvg(opts: {
       const by = headerY + 8;
       return [
         `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="8" ry="8" fill="${opts.badgeColor}"/>`,
-        `<text x="${bx + bw / 2}" y="${by + 24}" text-anchor="middle" font-family="Inter" font-weight="700" font-size="16" fill="#0a0f1d">${xml(opts.badge)}</text>`,
+        `<text x="${bx + bw / 2}" y="${by + 24}" text-anchor="middle" font-family="${FONT_FAMILY}" font-weight="700" font-size="16" fill="#0a0f1d">${xml(opts.badge)}</text>`,
       ].join("");
     })(),
     // Combined odds chip if accumulator
@@ -287,7 +275,7 @@ function buildCardSvg(opts: {
           const cy = headerY + 76;
           return [
             `<rect x="${cx}" y="${cy}" width="${cw}" height="${ch}" rx="8" ry="8" fill="${COLORS.oddsBg}" stroke="${opts.badgeColor}" stroke-width="1"/>`,
-            `<text x="${cx + 12}" y="${cy + 28}" font-family="Inter" font-weight="700" font-size="18" fill="${opts.badgeColor}">Combined Odds: @ ${opts.combinedOdds.toFixed(2)}</text>`,
+            `<text x="${cx + 12}" y="${cy + 28}" font-family="${FONT_FAMILY}" font-weight="700" font-size="18" fill="${opts.badgeColor}">Combined Odds: @ ${opts.combinedOdds.toFixed(2)}</text>`,
           ].join("");
         })()
       : "",
@@ -297,8 +285,8 @@ function buildCardSvg(opts: {
   const footerY = totalHeight - footerHeight - 8;
   const footer = [
     `<line x1="${padding}" y1="${footerY}" x2="${width - padding}" y2="${footerY}" stroke="${COLORS.border}" stroke-width="1"/>`,
-    `<text x="${width / 2}" y="${footerY + 28}" text-anchor="middle" font-family="Inter" font-size="14" fill="${COLORS.textMuted}">${xml(opts.footer)}</text>`,
-    `<text x="${width / 2}" y="${footerY + 50}" text-anchor="middle" font-family="Inter" font-weight="700" font-size="14" fill="${COLORS.textDim}">@Edgeprediction_bot</text>`,
+    `<text x="${width / 2}" y="${footerY + 28}" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="14" fill="${COLORS.textMuted}">${xml(opts.footer)}</text>`,
+    `<text x="${width / 2}" y="${footerY + 50}" text-anchor="middle" font-family="${FONT_FAMILY}" font-weight="700" font-size="14" fill="${COLORS.textDim}">@Edgeprediction_bot</text>`,
   ].join("");
 
   const svg = [
@@ -321,14 +309,12 @@ function buildCardSvg(opts: {
 }
 
 async function rasterize(svg: string): Promise<Buffer> {
-  await ensureFonts();
   const resvg = new Resvg(svg, {
     fitTo: { mode: "width", value: 720 },
     background: "#0f172a",
     font: {
-      fontFiles: [fontRegularPath as string, fontBoldPath as string],
-      defaultFontFamily: "Inter",
-      loadSystemFonts: false,
+      defaultFontFamily: FONT_FAMILY,
+      loadSystemFonts: true,
     },
   });
   return resvg.render().asPng();

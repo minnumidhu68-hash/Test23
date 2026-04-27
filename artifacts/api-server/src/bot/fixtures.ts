@@ -144,6 +144,17 @@ export function invalidateFixtureCache(): void {
   memFixtures = null;
 }
 
+// Filter out fixtures whose kickoff has already passed. Used everywhere we
+// might be tempted to serve a stale cache so we never predict on yesterday's
+// (already-played) matches.
+function onlyFuture(fixtures: RealFixture[]): RealFixture[] {
+  const now = Date.now();
+  return fixtures.filter((f) => {
+    const t = new Date(f.kickoffIso).getTime();
+    return Number.isFinite(t) && t > now;
+  });
+}
+
 async function fetchOneDay(
   date: string,
   apiKey: string,
@@ -171,21 +182,29 @@ export async function fetchUpcomingFixtures(
 ): Promise<RealFixture[]> {
   const today = isoDate(new Date());
 
-  // 1. In-memory cache (valid for today)
-  if (memFixtures && memFixtures.date === today && memFixtures.fixtures.length > 0) {
-    logger.info({ count: memFixtures.fixtures.length }, "Serving fixtures from memory cache");
-    return memFixtures.fixtures;
+  // 1. In-memory cache (valid for today). Always re-filter for future kickoffs
+  // so we don't serve fixtures that have just kicked off or finished.
+  if (memFixtures && memFixtures.date === today) {
+    const future = onlyFuture(memFixtures.fixtures);
+    if (future.length > 0) {
+      logger.info({ count: future.length }, "Serving fixtures from memory cache");
+      memFixtures = { date: today, fixtures: future };
+      return future;
+    }
   }
 
-  // 2. Disk cache (valid for today)
+  // 2. Disk cache (valid for today). Re-filter for future kickoffs.
   const diskCache = await loadFixtureCache();
   if (diskCache && diskCache.fetchedAt.startsWith(today) && diskCache.fixtures.length > 0) {
-    logger.info(
-      { count: diskCache.fixtures.length, fetchedAt: diskCache.fetchedAt },
-      "Serving fixtures from disk cache",
-    );
-    memFixtures = { date: today, fixtures: diskCache.fixtures };
-    return diskCache.fixtures;
+    const future = onlyFuture(diskCache.fixtures);
+    if (future.length > 0) {
+      logger.info(
+        { count: future.length, fetchedAt: diskCache.fetchedAt },
+        "Serving fixtures from disk cache",
+      );
+      memFixtures = { date: today, fixtures: future };
+      return future;
+    }
   }
 
   // 3. Fetch from API
@@ -215,14 +234,19 @@ export async function fetchUpcomingFixtures(
     allRaw.push(...result.fixtures);
   }
 
-  // If limit was hit and we got nothing, use yesterday's disk cache as fallback
+  // If limit was hit and we got nothing, use the most recent disk cache as a
+  // fallback — but ONLY the fixtures whose kickoff is still in the future, so
+  // we never serve already-played matches.
   if (limitHit && allRaw.length === 0 && diskCache && diskCache.fixtures.length > 0) {
-    logger.warn(
-      { cachedCount: diskCache.fixtures.length },
-      "API limit hit — falling back to most recent disk cache",
-    );
-    memFixtures = { date: today, fixtures: diskCache.fixtures };
-    return diskCache.fixtures;
+    const future = onlyFuture(diskCache.fixtures);
+    if (future.length > 0) {
+      logger.warn(
+        { cachedCount: future.length },
+        "API limit hit — falling back to future fixtures from disk cache",
+      );
+      memFixtures = { date: today, fixtures: future };
+      return future;
+    }
   }
 
   const now = Date.now();
@@ -253,10 +277,18 @@ export async function fetchUpcomingFixtures(
     await saveFixtureCache(out);
     memFixtures = { date: today, fixtures: out };
   } else if (diskCache && diskCache.fixtures.length > 0) {
-    // Got nothing from API but have a stale cache — use it and warn
-    logger.warn("API returned 0 fixtures — using stale disk cache");
-    memFixtures = { date: today, fixtures: diskCache.fixtures };
-    return diskCache.fixtures;
+    // Got nothing from API but have a stale cache — only use entries that
+    // haven't kicked off yet, so we never serve yesterday's matches.
+    const future = onlyFuture(diskCache.fixtures);
+    if (future.length > 0) {
+      logger.warn(
+        { cachedCount: future.length },
+        "API returned 0 fixtures — using future entries from stale disk cache",
+      );
+      memFixtures = { date: today, fixtures: future };
+      return future;
+    }
+    logger.warn("API returned 0 fixtures and disk cache has no future fixtures");
   }
 
   return out;

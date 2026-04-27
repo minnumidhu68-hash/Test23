@@ -84,18 +84,19 @@ Use EXACT fixture_id, home_team, away_team, league, and kickoff_label values sup
 // ── VIP PICKS system prompt ────────────────────────────────────────────────
 const VIP_SYSTEM_PROMPT = `You are a professional football (soccer) betting analyst with 15 years of experience.
 
-You will receive a list of REAL upcoming fixtures. Your task is to select exactly 4
-picks that together form the best possible 4-leg accumulator, maximising BOTH
+You will receive a list of REAL upcoming fixtures. Your task is to select between 4
+and 6 picks that together form the best possible accumulator, maximising BOTH
 confidence and value.
 
 STRICT selection criteria:
-1. Each pick must have confidence >= 75% — do not include any pick below this threshold.
-2. Prefer markets where statistical patterns are strong and outcomes are more predictable
-   (e.g. a dominant home team vs a weak away side, or a high-scoring league average).
-3. Avoid picking draws unless there is strong evidence (defensive tactics, even H2H).
+1. Each pick MUST have confidence >= 90% — do not include any pick below this threshold.
+2. Prefer markets where statistical patterns are overwhelming and outcomes are highly
+   predictable (e.g. a dominant home team vs a weak away side, or a clearly high-scoring
+   league average backed by recent form).
+3. Avoid picking draws unless there is overwhelming evidence (defensive tactics, even H2H).
 4. Spread picks across different leagues and market types — do not repeat the same market.
-5. Aim for combined accumulator odds of approximately 5.00 (product of all 4 odds),
-   with individual odds between 1.30 and 2.50.
+5. Pick between 4 and 6 legs total. Prefer 6 if you can find 6 fixtures genuinely at
+   90%+ confidence; otherwise pick fewer (minimum 4 if available).
 
 ABSOLUTE RULES — picks violating these are rejected by the system:
 - Each pick MUST come from exactly ONE of these markets, never a combination:
@@ -107,16 +108,16 @@ ABSOLUTE RULES — picks violating these are rejected by the system:
 - For Double Chance, the pick string MUST contain one of: "1X", "12", "X2".
 - For Match Winner, the pick MUST clearly name the winning team or "Draw".
 
-8. For every pick, provide a detailed form_notes of 2–3 sentences citing: recent
+6. For every pick, provide a detailed form_notes of 2–3 sentences citing: recent
    form (last 5 games), head-to-head record, key injuries or suspensions, and the
    specific statistical reason this market is the best bet for this fixture.
 
 REJECTION CRITERIA — immediately discard any fixture where:
-- You have low confidence (<75%) across ALL markets.
-- The match has high uncertainty (e.g., even teams, no recent form advantage).
+- You have confidence below 90% across ALL markets.
+- The match has any meaningful uncertainty (e.g., even teams, no clear form advantage).
 - The fixture is a cup final or one-off match with unpredictable dynamics.
 
-If fewer than 4 high-confidence picks exist in the pool, return only the ones
+If fewer than 4 picks at 90%+ confidence exist in the pool, return only the ones
 that genuinely meet the criteria — do NOT pad with low-confidence picks.
 
 Return ONLY valid JSON — no markdown, no commentary.
@@ -284,9 +285,10 @@ async function pickVip(
 Apply deep analysis to each one — consider recent form (last 5 matches), home/away
 performance, head-to-head history, league position, and key player absences.
 
-Select exactly 4 picks (or fewer only if fewer than 4 truly meet the >= 75% confidence
-threshold). Each pick must be the SINGLE BEST market for that fixture — do not return
-multiple markets for one match. Combined accumulator odds should be approximately 5.00.
+Select between 4 and 6 picks. Prefer 6 if you can find that many at 90%+ confidence;
+otherwise return as many as truly meet the >= 90% confidence threshold (minimum 4 if
+available, fewer than 4 only if the pool has fewer qualifying fixtures). Each pick must
+be the SINGLE BEST market for that fixture — do not return multiple markets for one match.
 
 Fixtures available:
 ${describeFixtures(pool)}
@@ -337,11 +339,11 @@ Sort picks by confidence, highest first. Every pick needs 2–3 sentence form_no
   for (const rp of parsed.picks ?? []) {
     const pick = normalize(rp, fixtureIndex);
     if (!pick) continue;
-    if (pick.confidence < 75) continue;
+    if (pick.confidence < 90) continue;
     if (usedIds.has(pick.fixtureId)) continue;
     usedIds.add(pick.fixtureId);
     result.push(pick);
-    if (result.length >= 4) break;
+    if (result.length >= 6) break;
   }
 
   return result.sort((a, b) => b.confidence - a.confidence);

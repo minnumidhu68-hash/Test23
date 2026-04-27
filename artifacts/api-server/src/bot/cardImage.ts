@@ -1,5 +1,8 @@
 import { Resvg } from "@resvg/resvg-js";
 import type { MatchPrediction, DailySlate } from "./predictions";
+import type { StoredPick } from "./picksStore";
+
+export type ResultOutcome = "won" | "lost" | "void";
 
 // We render using DejaVu Sans, which is installed system-wide on the Linux
 // host (in /usr/share/fonts/truetype/dejavu). resvg-js loads it via
@@ -372,5 +375,147 @@ export async function renderVipSlipImage(slate: DailySlate): Promise<Buffer> {
     combinedOdds: slate.vipAccaOdds,
     footer: "Place each pick individually or as a combined accumulator.",
   });
+  return rasterize(svg);
+}
+
+// ── Result card (settled pick) ──────────────────────────────────────────────
+function outcomeStyle(outcome: ResultOutcome): {
+  label: string;
+  color: string;
+  emoji: string;
+} {
+  if (outcome === "won")
+    return { label: "WON", color: COLORS.accent, emoji: "✅" };
+  if (outcome === "lost")
+    return { label: "LOST", color: "#ef4444", emoji: "❌" };
+  return { label: "VOID", color: COLORS.textMuted, emoji: "➖" };
+}
+
+export async function renderResultCard(
+  pick: StoredPick,
+  outcome: ResultOutcome,
+  summary: string,
+): Promise<Buffer> {
+  const width = 720;
+  const padding = 24;
+  const innerW = width - padding * 2;
+  const style = outcomeStyle(outcome);
+  const bundleLabel = pick.bundle === "vip" ? "VIP" : "FREE";
+  const bundleColor = pick.bundle === "vip" ? COLORS.vip : COLORS.accent;
+
+  const league = clip(`Football. ${pick.league}`, 60);
+  const home = clip(pick.homeTeam, 24);
+  const away = clip(pick.awayTeam, 24);
+  const market = clip(`${pick.market}: ${pick.pick}`, 60);
+  const summaryLines = wrapLines(summary, innerW - 32, 18).slice(0, 4);
+
+  const headerH = 130;
+  const teamsBlockH = 90;
+  const marketBlockH = 70;
+  const summaryBlockH = 30 + summaryLines.length * 22 + 20;
+  const footerH = 70;
+  const totalHeight =
+    padding + headerH + teamsBlockH + marketBlockH + summaryBlockH + footerH + padding;
+
+  let curY = padding;
+
+  // Header: title + outcome badge
+  const titleY = curY + 30;
+  const subtitleY = curY + 58;
+  const header: string[] = [
+    `<text x="${padding}" y="${titleY}" font-family="${FONT_FAMILY}" font-weight="700" font-size="28" fill="${COLORS.text}">RESULT ${style.emoji}</text>`,
+    `<text x="${padding}" y="${subtitleY}" font-family="${FONT_FAMILY}" font-size="16" fill="${COLORS.textMuted}">${xml(pick.date)}  •  ${xml(league)}</text>`,
+  ];
+  // Outcome badge (top right)
+  const obW = 150;
+  const obH = 44;
+  const obX = width - padding - obW;
+  const obY = curY + 8;
+  header.push(
+    `<rect x="${obX}" y="${obY}" width="${obW}" height="${obH}" rx="10" ry="10" fill="${style.color}"/>`,
+    `<text x="${obX + obW / 2}" y="${obY + 30}" text-anchor="middle" font-family="${FONT_FAMILY}" font-weight="700" font-size="22" fill="#0a0f1d">${style.label}</text>`,
+  );
+  // Bundle pill below subtitle
+  const bpW = 80;
+  const bpH = 28;
+  const bpX = padding;
+  const bpY = curY + 76;
+  header.push(
+    `<rect x="${bpX}" y="${bpY}" width="${bpW}" height="${bpH}" rx="6" ry="6" fill="${bundleColor}"/>`,
+    `<text x="${bpX + bpW / 2}" y="${bpY + 19}" text-anchor="middle" font-family="${FONT_FAMILY}" font-weight="700" font-size="14" fill="#0a0f1d">${bundleLabel}</text>`,
+  );
+  curY += headerH;
+
+  // Teams block (card)
+  const tCardY = curY;
+  const tCardH = teamsBlockH - 12;
+  const teamsRowY = tCardY + tCardH / 2 + 8;
+  const teamsBlock: string[] = [
+    `<rect x="${padding}" y="${tCardY}" width="${innerW}" height="${tCardH}" rx="14" ry="14" fill="${COLORS.card}" stroke="${COLORS.border}" stroke-width="1"/>`,
+    `<text x="${padding + 20}" y="${teamsRowY}" font-family="${FONT_FAMILY}" font-weight="700" font-size="22" fill="${COLORS.text}">${xml(home)}</text>`,
+    `<text x="${padding + innerW / 2}" y="${teamsRowY}" text-anchor="middle" font-family="${FONT_FAMILY}" font-weight="700" font-size="20" fill="${COLORS.textDim}">VS</text>`,
+    `<text x="${padding + innerW - 20}" y="${teamsRowY}" text-anchor="end" font-family="${FONT_FAMILY}" font-weight="700" font-size="22" fill="${COLORS.text}">${xml(away)}</text>`,
+  ];
+  curY += teamsBlockH;
+
+  // Market block (card) with odds chip
+  const mCardY = curY;
+  const mCardH = marketBlockH - 12;
+  const oddsW = 120;
+  const oddsH = 44;
+  const oddsX = padding + innerW - oddsW - 16;
+  const oddsY = mCardY + (mCardH - oddsH) / 2;
+  const marketBlock: string[] = [
+    `<rect x="${padding}" y="${mCardY}" width="${innerW}" height="${mCardH}" rx="14" ry="14" fill="${COLORS.cardAlt}" stroke="${COLORS.border}" stroke-width="1"/>`,
+    `<text x="${padding + 20}" y="${mCardY + mCardH / 2 + 6}" font-family="${FONT_FAMILY}" font-weight="700" font-size="18" fill="${COLORS.text}">${xml(market)}</text>`,
+    `<rect x="${oddsX}" y="${oddsY}" width="${oddsW}" height="${oddsH}" rx="8" ry="8" fill="${style.color}"/>`,
+    `<text x="${oddsX + oddsW / 2}" y="${oddsY + 18}" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="11" fill="#0a0f1d" opacity="0.9">ODDS</text>`,
+    `<text x="${oddsX + oddsW / 2}" y="${oddsY + 36}" text-anchor="middle" font-family="${FONT_FAMILY}" font-weight="700" font-size="18" fill="#0a0f1d">@ ${pick.odds.toFixed(2)}</text>`,
+  ];
+  curY += marketBlockH;
+
+  // Summary block (final score / stats)
+  const sCardY = curY;
+  const sCardH = summaryBlockH - 12;
+  const summaryHeader = `Final: ${style.emoji} ${style.label}`;
+  const summaryEntries: string[] = [
+    `<rect x="${padding}" y="${sCardY}" width="${innerW}" height="${sCardH}" rx="14" ry="14" fill="${COLORS.card}" stroke="${style.color}" stroke-width="1"/>`,
+    `<text x="${padding + 20}" y="${sCardY + 28}" font-family="${FONT_FAMILY}" font-weight="700" font-size="16" fill="${style.color}">${xml(summaryHeader)}</text>`,
+  ];
+  let sLineY = sCardY + 52;
+  for (const line of summaryLines) {
+    summaryEntries.push(
+      `<text x="${padding + 20}" y="${sLineY}" font-family="${FONT_FAMILY}" font-size="15" fill="${COLORS.textDim}">${xml(line)}</text>`,
+    );
+    sLineY += 22;
+  }
+  curY += summaryBlockH;
+
+  // Footer
+  const footerY = totalHeight - footerH - 8;
+  const footer: string[] = [
+    `<line x1="${padding}" y1="${footerY}" x2="${width - padding}" y2="${footerY}" stroke="${COLORS.border}" stroke-width="1"/>`,
+    `<text x="${width / 2}" y="${footerY + 28}" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="14" fill="${COLORS.textMuted}">Settled pick from FootyOracle — Tactical Edge</text>`,
+    `<text x="${width / 2}" y="${footerY + 50}" text-anchor="middle" font-family="${FONT_FAMILY}" font-weight="700" font-size="14" fill="${COLORS.textDim}">@Edgeprediction_bot</text>`,
+  ];
+
+  const svg = [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${totalHeight}" viewBox="0 0 ${width} ${totalHeight}">`,
+    `<defs>`,
+    `<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">`,
+    `<stop offset="0%" stop-color="#0b1220"/>`,
+    `<stop offset="100%" stop-color="#0f172a"/>`,
+    `</linearGradient>`,
+    `</defs>`,
+    `<rect width="${width}" height="${totalHeight}" fill="url(#bg)"/>`,
+    ...header,
+    ...teamsBlock,
+    ...marketBlock,
+    ...summaryEntries,
+    ...footer,
+    `</svg>`,
+  ].join("");
+
   return rasterize(svg);
 }

@@ -18,7 +18,7 @@ import {
 } from "./format";
 import { invalidateFixtureCache } from "./fixtures";
 import { mountBotWebhook } from "../app";
-import { renderFreePickImage, renderVipSlipImage } from "./cardImage";
+import { renderFreePickImage, renderVipSlipImage, renderResultCard } from "./cardImage";
 import {
   getCachedSlate,
   saveSlate,
@@ -120,7 +120,19 @@ function isFreshSlate(slate: DailySlate | null): slate is DailySlate {
   const today = new Date().toISOString().slice(0, 10);
   // Don't treat an empty slate as "fresh" — force regeneration if there are no picks
   const haspicks = slate.freePicks.length > 0 || slate.vipPicks.length > 0;
-  return slate.date === today && haspicks;
+  if (slate.date !== today || !haspicks) return false;
+
+  // Reject slates whose picks have ALL already kicked off — those are stale
+  // even though the slate's date is "today" (e.g. saved early morning from
+  // yesterday's leftover fixture cache, or generated from already-played
+  // fixtures because the API was rate-limited).
+  const now = Date.now();
+  const allPicks = [...slate.freePicks, ...slate.vipPicks];
+  const anyFuture = allPicks.some((p) => {
+    const t = new Date(p.kickoffIso).getTime();
+    return Number.isFinite(t) && t > now;
+  });
+  return anyFuture;
 }
 
 // In-memory slate cache to avoid re-reading from disk on every request.
@@ -496,12 +508,14 @@ export async function startBot(): Promise<Bot | null> {
     summary: string,
   ): Promise<void> {
     const emoji = outcome === "won" ? "✅" : outcome === "lost" ? "❌" : "➖";
-    const text = [
-      `${emoji} <b>Pick settled</b>`,
-      `${escapeHtml(pick.homeTeam)} vs ${escapeHtml(pick.awayTeam)}  —  <i>${escapeHtml(pick.league)}</i>`,
+    const caption = [
+      `${emoji} <b>${outcome === "won" ? "WON" : outcome === "lost" ? "LOST" : "VOID"}</b>  •  ${pick.bundle === "vip" ? "💎 VIP" : "🆓 FREE"} pick settled`,
+      `<b>${escapeHtml(pick.homeTeam)} vs ${escapeHtml(pick.awayTeam)}</b>  —  <i>${escapeHtml(pick.league)}</i>`,
       `${escapeHtml(pick.market)}: ${escapeHtml(pick.pick)} @ ${pick.odds.toFixed(2)}`,
       `📊 ${escapeHtml(summary)}`,
     ].join("\n");
+
+    const textFallback = caption;
 
     const recipients = new Set<number>();
     for (const a of await listAdmins()) recipients.add(a);
@@ -509,15 +523,56 @@ export async function startBot(): Promise<Bot | null> {
       for (const s of await listActiveSubscribers()) recipients.add(s.userId);
     }
 
+    // Try to render the result card once. If rendering fails, fall back to a
+    // text-only notification for everyone.
+    let png: Buffer | null = null;
+    try {
+      png = await renderResultCard(pick, outcome, summary);
+    } catch (err) {
+      logger.warn({ err, pickId: pick.id }, "Failed to render result card image");
+    }
+
     await Promise.all(
       [...recipients].map(async (id) => {
         try {
-          await bot.api.sendMessage(id, text, { parse_mode: "HTML" });
+          if (png) {
+            await bot.api.sendPhoto(
+              id,
+              new InputFile(png, `result-${pick.id}.png`),
+              { caption, parse_mode: "HTML" },
+            );
+          } else {
+            await bot.api.sendMessage(id, textFallback, { parse_mode: "HTML" });
+          }
         } catch (err) {
           logger.warn({ err, userId: id }, "Failed to send settlement notice");
         }
       }),
     );
+
+    // Also broadcast free pick results to the linked channel (if any) so all
+    // channel followers see settled results, not just direct subscribers.
+    if (pick.bundle === "free") {
+      try {
+        const channel = await getBroadcastChannel();
+        if (channel) {
+          if (png) {
+            await bot.api.sendPhoto(
+              channel,
+              new InputFile(png, `result-${pick.id}.png`),
+              { caption, parse_mode: "HTML", protect_content: true },
+            );
+          } else {
+            await bot.api.sendMessage(channel, textFallback, {
+              parse_mode: "HTML",
+              protect_content: true,
+            });
+          }
+        }
+      } catch (err) {
+        logger.warn({ err, pickId: pick.id }, "Failed to broadcast result to channel");
+      }
+    }
   }
 
   function statusEmoji(status: PickStatus): string {

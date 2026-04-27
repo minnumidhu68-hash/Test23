@@ -14,8 +14,10 @@
       "pick": "Molde to win",
       "odds": 1.5,
       "confidence": 85,
-      "status": "pending",
-      "createdAt": 1777197830267
+      "status": "won",
+      "createdAt": 1777197830267,
+      "resultSummary": "Final 5–1 (home)",
+      "settledAt": 1777252135097
     },
     {
       "id": "1531249_vip_TotalGoals",
@@ -31,8 +33,10 @@
       "pick": "Over 2.5 goals",
       "odds": 1.5,
       "confidence": 85,
-      "status": "pending",
-      "createdAt": 1777197830268
+      "status": "lost",
+      "createdAt": 1777197830268,
+      "resultSummary": "Final 1–0 • total 1 (line 2.5)",
+      "settledAt": 1777252135939
     },
     {
       "id": "1391135_vip_BothTeamstoScore",
@@ -48,8 +52,10 @@
       "pick": "Yes",
       "odds": 1.9,
       "confidence": 80,
-      "status": "pending",
-      "createdAt": 1777197830268
+      "status": "won",
+      "createdAt": 1777197830268,
+      "resultSummary": "Final 3–3, BTTS Yes",
+      "settledAt": 1777252136452
     },
     {
       "id": "1388890_vip_MatchWinner",
@@ -65,8 +71,10 @@
       "pick": "1. FC Nürnberg to win",
       "odds": 1.7,
       "confidence": 78,
-      "status": "pending",
-      "createdAt": 1777197830268
+      "status": "won",
+      "createdAt": 1777197830268,
+      "resultSummary": "Final 1–0 (home)",
+      "settledAt": 1777252136965
     },
     {
       "id": "1538484_vip_DoubleChance",

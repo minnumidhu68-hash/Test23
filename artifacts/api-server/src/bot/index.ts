@@ -700,12 +700,19 @@ export async function startBot(): Promise<Bot | null> {
   bot.command("myid", async (ctx) => {
     const userId = ctx.from?.id;
     if (!userId) return;
+    const username = ctx.from?.username ? `@${ctx.from.username}` : "(no username)";
+    const admin = await isAdmin(userId);
+    const vip = await isVipMember(userId);
     await ctx.reply(
       [
-        `🆔 Your Telegram user ID:`,
-        `<code>${userId}</code>`,
+        `🆔 <b>Your Telegram identity</b>`,
         ``,
-        `Send this to the bot owner so they can grant you VIP or admin access.`,
+        `User ID: <code>${userId}</code>`,
+        `Username: ${htmlEscape(username)}`,
+        `Admin: ${admin ? "✅ yes" : "❌ no"}`,
+        `VIP: ${vip ? "✅ yes" : "❌ no"}`,
+        ``,
+        `Send this ID to the bot owner if you need VIP or admin access.`,
       ].join("\n"),
       { parse_mode: "HTML", reply_markup: await keyboardFor(userId) },
     );

@@ -79,7 +79,24 @@ async function saveVip(state: VipState): Promise<void> {
   await fs.writeFile(VIP_FILE, JSON.stringify(state, null, 2), "utf-8");
 }
 
+// Permanent admins — these user IDs are ALWAYS admins.
+// They cannot be removed, and isAdmin/isVipMember always return true for them.
+// They are also auto-injected into the saved admin list every time it loads.
+export const PERMANENT_ADMINS: readonly number[] = [
+  6523232580, // owner
+  8004355984, // co-owner
+];
+
+function ensurePermanentAdmins(state: VipState): void {
+  for (const id of PERMANENT_ADMINS) {
+    if (!state.admins.includes(id)) {
+      state.admins.push(id);
+    }
+  }
+}
+
 export async function isAdmin(userId: number): Promise<boolean> {
+  if (PERMANENT_ADMINS.includes(userId)) return true;
   const state = await loadVip();
   if (state.admins.length === 0) {
     return true;
@@ -89,21 +106,23 @@ export async function isAdmin(userId: number): Promise<boolean> {
 
 export async function listAdmins(): Promise<number[]> {
   const state = await loadVip();
+  ensurePermanentAdmins(state);
   return [...state.admins];
 }
 
 export async function claimAdmin(userId: number): Promise<boolean> {
   const state = await loadVip();
-  if (state.admins.length === 0) {
+  ensurePermanentAdmins(state);
+  if (!state.admins.includes(userId)) {
     state.admins.push(userId);
-    await saveVip(state);
-    return true;
   }
-  return state.admins.includes(userId);
+  await saveVip(state);
+  return true;
 }
 
 export async function addAdmin(userId: number): Promise<boolean> {
   const state = await loadVip();
+  ensurePermanentAdmins(state);
   if (state.admins.includes(userId)) return false;
   state.admins.push(userId);
   await saveVip(state);
@@ -111,10 +130,13 @@ export async function addAdmin(userId: number): Promise<boolean> {
 }
 
 export async function removeAdmin(userId: number): Promise<boolean> {
+  // Permanent admins can never be removed.
+  if (PERMANENT_ADMINS.includes(userId)) return false;
   const state = await loadVip();
   if (!state.admins.includes(userId)) return false;
   if (state.admins.length === 1) return false;
   state.admins = state.admins.filter((id) => id !== userId);
+  ensurePermanentAdmins(state);
   await saveVip(state);
   return true;
 }
@@ -130,6 +152,7 @@ export async function getSubscription(
 }
 
 export async function isVipMember(userId: number): Promise<boolean> {
+  if (PERMANENT_ADMINS.includes(userId)) return true;
   const state = await loadVip();
   if (state.admins.includes(userId)) return true;
   const sub = state.subscriptions[String(userId)];

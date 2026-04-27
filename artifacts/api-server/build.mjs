@@ -30,6 +30,7 @@ async function buildAll() {
     external: [
       "*.node",
       "grammy",
+      "@resvg/resvg-js",
       "sharp",
       "better-sqlite3",
       "sqlite3",

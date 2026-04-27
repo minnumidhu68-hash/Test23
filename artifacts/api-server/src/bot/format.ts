@@ -242,6 +242,45 @@ export function formatVipSlate(slate: DailySlate): string {
   return `${header}${body}${footer}`;
 }
 
+// Short captions used when the pick is delivered as an image.
+// Telegram caps captions at ~1024 chars, so keep these compact.
+export function freePickCaption(slate: DailySlate): string {
+  if (slate.freePicks.length === 0) {
+    return [
+      `🆓 <b>FREE PICK — ${slate.date}</b>`,
+      ``,
+      `⏳ No qualifying fixtures right now. Try again later.`,
+    ].join("\n");
+  }
+  const p = slate.freePicks[0];
+  return [
+    `🆓 <b>FREE PICK OF THE DAY</b>`,
+    `⚽ <b>${escape(p.homeTeam)}</b> vs <b>${escape(p.awayTeam)}</b>`,
+    `💰 Odds: <b>@ ${p.odds.toFixed(2)}</b>  |  🎯 ${p.confidence}%`,
+    ``,
+    `💎 Tap 💎 VIP Slip for the 4-leg accumulator.`,
+    `⚠️ <i>18+ | Bet responsibly</i>  |  🤖 @Edgeprediction_bot`,
+  ].join("\n");
+}
+
+export function vipSlipCaption(slate: DailySlate): string {
+  if (slate.vipPicks.length === 0) {
+    return [
+      `💎 <b>VIP SLIP — ${slate.date}</b>`,
+      ``,
+      `⏳ No qualifying fixtures right now.`,
+    ].join("\n");
+  }
+  const legs = slate.vipPicks.length;
+  return [
+    `💎 <b>VIP ${legs}-LEG ACCUMULATOR</b>`,
+    `💰 Combined Odds: <b>@ ${slate.vipAccaOdds.toFixed(2)}</b>`,
+    ``,
+    `📌 Place each leg individually or as one accumulator.`,
+    `⚠️ <i>18+ | Bet responsibly</i>  |  🤖 @Edgeprediction_bot`,
+  ].join("\n");
+}
+
 export function formatPaywall(): string {
   return [
     `💎 <b>VIP — DAILY ACCUMULATOR</b>`,

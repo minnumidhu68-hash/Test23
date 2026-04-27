@@ -12,10 +12,13 @@ import { leagueList } from "./leagues";
 import {
   formatFreeSlate,
   formatVipSlate,
+  freePickCaption,
+  vipSlipCaption,
   formatPaywall,
 } from "./format";
 import { invalidateFixtureCache } from "./fixtures";
 import { mountBotWebhook } from "../app";
+import { renderFreePickImage, renderVipSlipImage } from "./cardImage";
 import {
   getCachedSlate,
   saveSlate,
@@ -297,14 +300,25 @@ export async function startBot(): Promise<Bot | null> {
   }
 
   async function handleToday(ctx: Context) {
-    await ctx.replyWithChatAction("typing");
+    await ctx.replyWithChatAction("upload_photo");
     try {
       const slate = await getOrGenerateSlate();
-      // protect_content is auto-applied per-user by the API transformer above
-      await ctx.reply(formatFreeSlate(slate), {
-        parse_mode: "HTML",
-        reply_markup: await keyboardFor(ctx.from?.id),
-      });
+      const kb = await keyboardFor(ctx.from?.id);
+      try {
+        const png = await renderFreePickImage(slate);
+        await ctx.replyWithPhoto(new InputFile(png, `free-${slate.date}.png`), {
+          caption: freePickCaption(slate),
+          parse_mode: "HTML",
+          reply_markup: kb,
+        });
+      } catch (imgErr) {
+        // If the image renderer fails for any reason, fall back to text.
+        logger.warn({ err: imgErr }, "Free pick image render failed; falling back to text");
+        await ctx.reply(formatFreeSlate(slate), {
+          parse_mode: "HTML",
+          reply_markup: kb,
+        });
+      }
     } catch (err) {
       logger.error({ err }, "Failed to deliver today's slate");
       await ctx.reply(
@@ -324,18 +338,27 @@ export async function startBot(): Promise<Bot | null> {
     const userId = ctx.from?.id;
     const kb = await keyboardFor(userId);
     if (userId && (await isVipMember(userId))) {
-      await ctx.replyWithChatAction("typing");
+      await ctx.replyWithChatAction("upload_photo");
       try {
         const slate = await getOrGenerateSlate();
         const sub = await getSubscription(userId);
         const expiryLine = sub
           ? `\n⏳ Your ${TIERS[sub.tier].label} expires: <b>${formatExpiry(sub.expiresAt)}</b>`
           : "";
-        // protect_content is auto-applied per-user by the API transformer above
-        await ctx.reply(formatVipSlate(slate) + expiryLine, {
-          parse_mode: "HTML",
-          reply_markup: kb,
-        });
+        try {
+          const png = await renderVipSlipImage(slate);
+          await ctx.replyWithPhoto(new InputFile(png, `vip-${slate.date}.png`), {
+            caption: vipSlipCaption(slate) + expiryLine,
+            parse_mode: "HTML",
+            reply_markup: kb,
+          });
+        } catch (imgErr) {
+          logger.warn({ err: imgErr }, "VIP slip image render failed; falling back to text");
+          await ctx.reply(formatVipSlate(slate) + expiryLine, {
+            parse_mode: "HTML",
+            reply_markup: kb,
+          });
+        }
       } catch (err) {
         logger.error({ err }, "Failed to deliver VIP slate");
         await ctx.reply(
